@@ -1,22 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { computeLedger, getSettings } from '@/lib/ledger';
 
+// GET /api/expenses/summary?year=YYYY  -> per-month ledger in the settlement currency
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const year = searchParams.get('year') || new Date().getFullYear().toString();
-
+  const year = req.nextUrl.searchParams.get('year') || new Date().getFullYear().toString();
   const db = getDb();
-  const rows = db.prepare(`
-    SELECT
-      expense_month,
-      SUM(CASE WHEN payer = 'Yao' THEN amount * coefficient ELSE 0 END) AS yao_total,
-      SUM(CASE WHEN payer = 'Yiqing' THEN amount * coefficient ELSE 0 END) AS yiqing_total,
-      COUNT(*) AS count
-    FROM expenses
-    WHERE expense_month LIKE ?
-    GROUP BY expense_month
-    ORDER BY expense_month
-  `).all(`${year}-%`);
-
-  return NextResponse.json(rows);
+  const settings = getSettings(db);
+  const ledger = computeLedger(db, settings.settlement_currency, `${year}-`);
+  const months = [...ledger.values()].sort((a, b) => a.month.localeCompare(b.month));
+  return NextResponse.json({ currency: settings.settlement_currency, months });
 }
