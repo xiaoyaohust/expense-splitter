@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local data — contains personal financial records, never commit
+/expenses.db
+/expenses.db-shm
+/expenses.db-wal
+/backups/
+
+# browser test artifacts
+/test-results/
+/playwright-report/
