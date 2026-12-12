@@ -1,36 +1,93 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Expense Splitter
 
-## Getting Started
-
-First, run the development server:
+Yao & Yiqing 的记账分摊工具。Next.js 16 + 本地 SQLite（`expenses.db`），无需单独后端。
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev     # http://localhost:3000
+npm run lan     # 构建后开放局域网，手机用 http://<电脑IP>:3000 访问
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+开发模式使用 Webpack，以兼容当前 Next.js 版本在本机的样式解析；生产构建保持 Turbopack。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+账本、订单和备份留在本机；在线获取汇率只发送日期，不发送账单。
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 手机访问与安全
 
-## Learn More
+- **访问口令**：`LAN_PIN=你的口令 npm run lan`。不设口令时，同一局域网里的任何人都能打开账本。口令建议 6 位以上；连续输错 5 次后锁定 30 秒，之后每多错一次锁定时间翻倍，最长 15 分钟。已解锁的设备 30 天内不用重新输入。
+- **始终开启的保护**（不管有没有设口令）：
+  - 拒绝其他网站发来的写请求（防 CSRF）。
+  - 只响应本机、局域网 IP 和 `*.local` 这些地址（防 DNS 重绑定）。用其他域名访问时，要加到 `ALLOWED_HOSTS`，多个用逗号分隔。
+- **推荐用 HTTPS 访问（Tailscale）**：普通 `http://192.168...` 下，同一网络里的人能截获登录凭证，手机也无法把网页安装成应用，所以「系统分享文字到记账」用不了。iOS Safari 本身不支持网页接收分享，只有 Android Chrome 可以。设置方法：
+  ```bash
+  tailscale serve --bg 3000      # 得到 https://<电脑名>.<tailnet>.ts.net
+  ALLOWED_HOSTS=<电脑名>.<tailnet>.ts.net LAN_PIN=你的口令 npm run lan
+  ```
+  手机装 Tailscale 并登录同一账号后，打开这个 https 地址；Android 可以从 Chrome 菜单「安装应用」。
 
-To learn more about Next.js, take a look at the following resources:
+## 日常录入与分摊
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- 每笔保留人民币/美元原币金额、实际付款人、付款账户、支付渠道、订单平台和原始描述。
+- **对方承担比例**：`0`＝付款人自己承担，`0.5`＝两人平分，`1`＝对方全额承担。沿用已有系数算法，旧账不会自动更改分摊比例。
+- 首页分开显示「实际付款（扣除退款）」与「其中对方承担」；类别与年度消费统计使用原始消费净额，不使用承担比例。
+- 快速输入如 `Yiqing 128 买菜 微信`、`$23.5 doordash 昨天`、`yao 45 打车 x0.5`。表单记住上次选择，提交后保留，可连续录入。
+- 消费、退款、收入、账户转移分开。收入、自己账户转账和信用卡还款不计入消费/分摊；两人之间还钱用首页「记录一笔还款」。
+- 退款可以关联原消费，包括已关账/归档月份的消费。自动沿用付款人、币种、类别和承担比例，累计退款不能超过原消费金额。
+- 一单可拆成多笔，分别设置类别和承担比例，实际付款信息保持一致。原单保留且不重复计入汇总；点「拆分原单」查看、撤销。修改拆分金额需先撤销拆分。
+- 支持跨月份搜索、按账户/类别/渠道/币种筛选、CSV 导出、周期账单、类别默认承担比例。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 账户与账单导入
 
-## Deploy on Vercel
+1. 在 **设置 → 账本管理 → 账户** 添加每张卡/微信/支付宝账户，指定所属人、币种和支付渠道。同一银行的不同卡应建立不同账户。旧账升级时会按已有付款人、币种和来源自动创建账户。
+2. 拖入 CSV 或 Excel，支持 UTF-8、GBK。内置微信、支付宝、Chase 模板；其他格式映射列后可保存模板。
+3. 选择实际付款账户。模板识别格式，账户确定所属人和币种；不同币种/账户的文件分开导入。
+4. 预览并处理提示：确定重复默认跳过；疑似重复可选择 **关联已有记录 / 确认不同交易并保留两笔 / 跳过**。关联会保留手动填写的描述、类别和承担比例，补充银行信息与去重标识。
+5. 同日同额同商户的多次购买按文件中的出现次数区分；无交易号的重复无法绝对判定，必要时明确选择「保留两笔」。
+6. 普通收入默认不选；退款与收入分开，可在预览中改交易类型、关联原消费。日期解析失败会提示调整格式，不会默默记入当前月份。
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+每次导入保存文件名、账户、时间、所选金额和操作历史。**设置 → 账本管理 → 操作与撤销** 可整批撤销；如记录有后续修改，须先撤销后续操作，避免覆盖新改动。升级前的历史操作没有撤销记录。
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Amazon / DoorDash 订单
+
+使用「仅补充描述」模式，不新增消费。选择付款账户和 Amazon/DoorDash 平台；按同账户、所属人、币种、商户、金额和日期寻找已有扣款。原银行描述、支付渠道与账户保持独立保存。
+
+- 只有唯一、整笔金额匹配才默认勾选；多个候选或部分匹配需手动选择。
+- 支持订单多行商品、部分发货扣款和小组商品合并扣款。金额包含税费、优惠时，导出映射应使用与实际扣款一致的金额；不强行匹配。
+- 匹配页显示订单总额、已匹配、本次选择和剩余金额。确认时未完成部分会保存到待匹配列表。
+- 先导订单、后导银行账单也可以：银行账单导入后，到 **设置 → 账本管理 → 待匹配订单** 重试。
+- 补充描述可在操作历史撤销。已关联订单的扣款，修改金额/付款账户或删除前需先撤销关联。
+- DoorDash 无内置导出模板，可自行映射列并保存。
+
+## 汇率、还款与月度关账
+
+每月一个 USD→CNY 汇率，手填或在线获取。没有本月汇率时，只沿用之前月份，不使用未来汇率；未补齐时明确标记金额不完整，不能据此结清/关账。修改汇率前预览受影响月份的余额变化。
+
+- **记录还款**只记录双方实际转账，可部分还款，不会自动关账。「记录本月已还清」使用固定基准币种，避免显示币种四舍五入后产生尾差；其他币种的实际转账可手动记录。
+- **确认本月账单并关账**固定该月汇率与余额快照，之后账单、还款和汇率均受保护。沿用汇率会在确认时明确显示。
+- 需要修改时点「预览变化并重新打开」，核对重新计算结果后调整，最后再次关账。
+- 账本升级时把当时的结算币种固定为记账基准币种。设置中的「显示币种」只影响展示；累计欠款先按固定基准汇总，再用所查看月份的汇率展示。切换显示不会让已还清月份重新出现欠款。
+- 新功能不会擅自把旧月份关账；旧账应先检查汇率和分摊，再确认。
+
+## 归档、备份与恢复
+
+新账本默认永久保留；从旧版升级时保留原来的策略：最早版本会自动删除两年前的数据，升级后改为保留 24 个月。超过保留期只提示 **归档**，不再物理删除。归档时如果某个月缺汇率，会提示具体是哪个月。
+
+`backups/` 里归档前和恢复前的自动备份各保留最近 20 份；超过 30 分钟没确认的恢复预览文件会自动删除；升级前的那份备份永远不删。
+
+归档会自动备份，并固定对应月份的汇率、余额快照；原始记录、去重信息和退款关联仍保留。累计未结余额继续包含归档历史。普通搜索隐藏归档记录，切到历史月份仍可查看。设置中可取消归档，再到对应月份重新打开。
+
+- 设置里可下载完整 SQLite 备份（包含账户、模板、汇率、结清、关账、订单、操作历史和归档记录）。
+- **设置 → 账本管理 → 备份恢复** 选择 `.db` 文件，先预览笔数、月份和还款数，再确认替换。
+- 恢复前自动保存当前账本到 `backups/`，可在同一面板下载。预览后若账本有变化，会要求重新预览。
+- 支持旧版账本迁移；升级现有账本前自动备份。恢复只读取上传文件的数据，不执行其中的触发器或 SQL。
+- 数据库、备份和测试产物均不提交到 Git。
+
+## 验证
+
+```bash
+npm test          # 账本/导入/匹配/恢复等回归测试，使用独立临时数据库
+npm run build     # 生产构建与类型检查
+npm run test:ui   # 已构建版本的浏览器流程测试，使用独立临时数据库，端口 3018
+```
+
+浏览器测试在 macOS 已安装 Chrome 时使用独立的无头 Chrome；其他环境先运行 `npx playwright install chromium`。测试不使用个人浏览器资料和真实账本。可用 `EXPENSE_DB_PATH` 指定独立账本路径。
